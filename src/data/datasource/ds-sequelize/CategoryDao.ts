@@ -1,4 +1,3 @@
-import { replace } from 'react-router/dist/development';
 import Category from '../../model/Category';
 import type { ICategoryDataSource } from '../ds-interfaces/ICategoryDataSource';
 

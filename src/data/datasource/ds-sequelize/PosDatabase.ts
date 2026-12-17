@@ -9,6 +9,8 @@ import SaleDao from "./SaleDao";
 import CashClosingDao from "./CashClosingDao";
 import EgressDao from "./EgressDao";
 import CotizationDao from "./CotizationDao";
+import DiscountDao from "./DiscountDao";
+import { runDatabaseMigrations } from "./DatabaseMigrations";
 
 class PosDatabase {
 
@@ -23,6 +25,8 @@ class PosDatabase {
     private EgressSequelize: any;
     private CotizationSequelize: any;
     private CotizationProductsSequelize: any;
+    private DiscountSequelize: any;
+    private DiscountsProductsSequelize: any;
 
     private userDao: UserDao | null = null;
     private categoryDao: CategoryDao | null = null;
@@ -31,6 +35,7 @@ class PosDatabase {
     private cashClosingDao: CashClosingDao | null = null;
     private egressDao: EgressDao | null = null;
     private cotizationDao: CotizationDao | null = null;
+    private discountDao: DiscountDao | null = null;
 
     constructor(dbPath: string | 'test') {
         this.dbPath = dbPath === 'test' ? ':memory:' : dbPath;
@@ -55,7 +60,7 @@ class PosDatabase {
         this.sequelize = this.buildSequelize();
         this.defineModels();
         await this.sequelize.sync();
-        await this.runMigrations();
+        await runDatabaseMigrations(this.sequelize);
         try {
             await this.sequelize.authenticate();
             console.log('Connection has been established successfully.');
@@ -317,6 +322,40 @@ class PosDatabase {
             }
         );
 
+        this.DiscountSequelize = this.sequelize.define('discounts',
+            {
+                id: {
+                    type: DataTypes.INTEGER,
+                    primaryKey: true,
+                    autoIncrement: true
+                },
+                discountPercent: {
+                    type: DataTypes.INTEGER,
+                    allowNull: false
+                },
+                isGeneral: {
+                    type: DataTypes.BOOLEAN,
+                    allowNull: false,
+                    defaultValue: false
+                }
+            }
+        );
+
+        this.DiscountsProductsSequelize = this.sequelize.define('discounts_products',
+            {
+                discountId: {
+                    type: DataTypes.INTEGER,
+                    primaryKey: true,
+                    allowNull: false
+                },
+                productCode: {
+                    type: DataTypes.TEXT,
+                    primaryKey: true,
+                    allowNull: false
+                },
+            }
+        );
+
         this.SaleSequelize.hasMany(this.SaleProductsSequelize);
         this.SaleProductsSequelize.belongsTo(this.SaleSequelize);
 
@@ -373,18 +412,11 @@ class PosDatabase {
         return this.userDao
     }
 
-    private async runMigrations() {
-        const queryInterface = this.sequelize.getQueryInterface();
-        const tableInfo = await queryInterface.describeTable('sales');
-
-        if (!tableInfo.amountPayedWithCard) {
-            console.log('Migración: Agregando columna amountPayedWithCard a la tabla sales...');
-            await queryInterface.addColumn('sales', 'amountPayedWithCard', {
-                type: DataTypes.DOUBLE,
-                allowNull: true,
-                defaultValue: null
-            });
+    getDiscountDao(): DiscountDao {
+        if (!this.discountDao) {
+            this.discountDao = new DiscountDao(this.DiscountSequelize, this.DiscountsProductsSequelize, this.ProductSequelize);
         }
+        return this.discountDao;
     }
 
     private async insertDefaultData() {
@@ -426,7 +458,9 @@ class PosDatabase {
                 !tablas.includes('categories') ||
                 !tablas.includes('products') ||
                 !tablas.includes('sales') ||
-                !tablas.includes('sales_products')
+                !tablas.includes('sales_products') ||
+                !tablas.includes('discounts') ||
+                !tablas.includes('discounts_products')
             ) {
                 console.error("Esquema inválido: Faltan tablas críticas.");
                 return false;
